@@ -517,12 +517,12 @@ async function main() {
   // so people see at once that the scene turns. Any touch, drag or scroll hands control over immediately.
   const REST = { yaw: cam.yaw, pitch: cam.pitch, dist: cam.dist };
   const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
-  let intro = calm ? null : { t0: -1, dur: 4200, from: { yaw: 0.25, pitch: 0.85, dist: REST.dist * 1.15 } };
+  let intro = calm ? null : { t0: -1, dur: 6000, from: { yaw: 0.25, pitch: 0.85, dist: REST.dist * 1.15 } };
   if (intro) Object.assign(cam, intro.from);
   const endIntro = () => { if (!intro) return; intro = null; window.dispatchEvent(new Event('intro-done')); };
   canvas.addEventListener('pointerdown', endIntro); canvas.addEventListener('wheel', endIntro, { passive: true });
   if (!intro) setTimeout(() => window.dispatchEvent(new Event('intro-done')), 0);
-  const ease = (x) => (x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2);
+  const ease = (x) => 0.5 - 0.5 * Math.cos(Math.PI * x);   // sine in-out: unhurried start and landing, peak speed only 1.6x the mean
   function stepIntro(now) {
     if (!intro) return;
     if (intro.t0 < 0) { intro.t0 = now; window.dispatchEvent(new Event('intro-start')); }
