@@ -511,7 +511,8 @@ async function main() {
 
   // camera (orbit about the body; z up)
   const bc = [0, 0.04, 0.22];
-  const cam = { yaw: -1.05, pitch: 0.42, dist: 3.2 * Math.max(1, 1.25 * innerHeight / innerWidth), target: [bc[0] + 0.6, bc[1], bc[2]] };
+  const cam = { yaw: -2.2, pitch: 0.45, dist: 2.6 * Math.max(1, 1.25 * innerHeight / innerWidth), target: [bc[0] + 0.15, bc[1], bc[2] - 0.08] };   // front 3/4 view
+  window.__cam = cam;   // for tuning views from the console
   let drag = null;
   const touches = new Map(); let pinch = 0;
   canvas.addEventListener('pointerdown', (e) => {
