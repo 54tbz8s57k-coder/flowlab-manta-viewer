@@ -513,6 +513,23 @@ async function main() {
   const bc = [0, 0.04, 0.22];
   const cam = { yaw: -2.2, pitch: 0.45, dist: 2.6 * Math.max(1, 1.25 * innerHeight / innerWidth), target: [bc[0] + 0.15, bc[1], bc[2] - 0.08] };   // front 3/4 view
   window.__cam = cam;   // for tuning views from the console
+  // Opening move: start behind the manta looking down on it, then glide round to the resting front 3/4 view,
+  // so people see at once that the scene turns. Any touch, drag or scroll hands control over immediately.
+  const REST = { yaw: cam.yaw, pitch: cam.pitch, dist: cam.dist };
+  const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  let intro = calm ? null : { t0: -1, dur: 4200, from: { yaw: 0.25, pitch: 0.85, dist: REST.dist * 1.15 } };
+  if (intro) Object.assign(cam, intro.from);
+  const endIntro = () => { if (!intro) return; intro = null; window.dispatchEvent(new Event('intro-done')); };
+  canvas.addEventListener('pointerdown', endIntro); canvas.addEventListener('wheel', endIntro, { passive: true });
+  if (!intro) setTimeout(() => window.dispatchEvent(new Event('intro-done')), 0);
+  const ease = (x) => (x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2);
+  function stepIntro(now) {
+    if (!intro) return;
+    if (intro.t0 < 0) { intro.t0 = now; window.dispatchEvent(new Event('intro-start')); }
+    const x = Math.min(1, (now - intro.t0) / intro.dur), e = ease(x), f = intro.from;
+    cam.yaw = f.yaw + (REST.yaw - f.yaw) * e; cam.pitch = f.pitch + (REST.pitch - f.pitch) * e; cam.dist = f.dist + (REST.dist - f.dist) * e;
+    if (x >= 1) endIntro();
+  }
   let drag = null;
   const touches = new Map(); let pinch = 0;
   canvas.addEventListener('pointerdown', (e) => {
@@ -586,6 +603,7 @@ async function main() {
   function frame(now) {
     if (!resize()) { requestAnimationFrame(frame); return; }
     const raw = last < 0 ? 16.7 : Math.max(0, now - last); last = now;   // first frame: no load time in the stats
+    stepIntro(now);
     const dtReal = Math.min(raw / 1000, 0.1);
     dtHist.push(raw); if (dtHist.length > 120) dtHist.shift();
     const rate = +$('rate').value / (man.source_every || 1);   // rate is in source frames per second
@@ -700,14 +718,11 @@ main().catch((e) => { const l = $('load') || document.body.appendChild(document.
   part.onclick = () => { if (+np.value > 0) { lastCount = +np.value; np.value = '0'; } else np.value = String(lastCount); sync(); };
   field.addEventListener('change', sync); np.addEventListener('change', sync);
   sync();
-  const waitScene = () => (document.getElementById('load') ? setTimeout(waitScene, 200) : setTimeout(() => $('quick').classList.add('shown'), 1200));
-  waitScene();
-  let seen = false; try { seen = localStorage.getItem('flv-hint') === '1'; } catch (e) { /* private mode */ }
-  if (!seen) {
-    const hint = $('hint'); let gone = false;
-    const hide = () => { if (gone) return; gone = true; hint.classList.remove('shown'); try { localStorage.setItem('flv-hint', '1'); } catch (e) { /* ignore */ } };
-    setTimeout(() => hint.classList.add('shown'), 1500);
-    setTimeout(hide, 7500);
-    $('c').addEventListener('pointerdown', hide, { once: true });
-  }
+  // the hint (finger drag icon) shows only while the camera glides; the quick bar appears once it has landed
+  const hint = $('hint');
+  window.addEventListener('intro-start', () => hint.classList.add('shown'));
+  window.addEventListener('intro-done', () => {
+    hint.classList.remove('shown');
+    setTimeout(() => $('quick').classList.add('shown'), 400);
+  });
 })();
