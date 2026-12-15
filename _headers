@@ -1,0 +1,6 @@
+/*
+  Access-Control-Allow-Origin: *
+/data/manta/manifest.json
+  Cache-Control: no-cache
+/data/*
+  Cache-Control: public, max-age=604800

@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>FlowLab manta viewer</title>
+<meta name="claude:search" content="An interactive 3-D flow viewer: a swimming manta ray with the swirling water it sheds, shown as glowing vortex clouds and foam particles. Drag to orbit, pinch or scroll to zoom, and scrub through the flap cycle. A WebGPU computational fluid dynamics playback.">
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: var(--bg, #040F1C); font: 13px/1.35 system-ui, sans-serif; color: #e8f2f7; }
+  canvas { display: block; width: 100vw; height: 100vh; height: 100dvh; touch-action: none; }
+  #hud { position: absolute; left: 12px; top: 12px; background: rgba(6, 24, 36, .72); padding: 10px 12px; border-radius: 8px; width: 270px; max-height: calc(100% - 110px); overflow-y: auto; box-sizing: border-box; }
+  #hud h1 { font-size: 14px; margin: 0 0 6px; }
+  #hud label { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin: 4px 0; }
+  #hud input[type=range] { width: 140px; }
+  #stats { font-family: ui-monospace, Consolas, monospace; font-size: 12px; margin-top: 6px; white-space: pre; }
+  /* low-profile play bar: flat translucent strip, play/pause on the left, time on the right */
+  #bar { position: absolute; left: 0; right: 0; bottom: 0; height: 36px; display: flex; gap: 10px; align-items: center; padding: 0 12px 0 4px;
+    background: rgba(120, 128, 136, .16); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); border-top: 1px solid rgba(255, 255, 255, .06); }
+  #play { width: 36px; height: 36px; border: 0; background: transparent; color: rgba(232, 242, 247, .82); font-size: 13px; cursor: pointer; border-radius: 6px; }
+  #play:hover { color: #fff; } #play:focus-visible { outline: 1px solid rgba(232, 242, 247, .6); }
+  #scrub { flex: 1; -webkit-appearance: none; appearance: none; height: 3px; border-radius: 2px; background: rgba(232, 242, 247, .22); cursor: pointer; }
+  #scrub::-webkit-slider-thumb { -webkit-appearance: none; width: 11px; height: 11px; border-radius: 50%; background: rgba(232, 242, 247, .85); border: 0; }
+  #scrub::-moz-range-thumb { width: 11px; height: 11px; border-radius: 50%; background: rgba(232, 242, 247, .85); border: 0; }
+  #tlabel { font: 11px/1 ui-monospace, Consolas, monospace; color: rgba(232, 242, 247, .6); white-space: nowrap; }
+  #credit { position: absolute; right: 12px; top: 12px; font-size: 11px; opacity: .75; max-width: 420px; text-align: right; }
+  #hudbtn { position: absolute; left: 12px; top: 12px; display: none; width: 44px; height: 44px; border-radius: 22px; border: 0; background: rgba(6, 24, 36, .72); color: #e8f2f7; font-size: 20px; }
+  #hudbtn { z-index: 5; } body:not(.compact) #hudbtn { background: rgba(255, 255, 255, .14); }
+  body.compact #hud { display: none; } body.compact #hudbtn { display: block; }
+  body:not(.compact) #hud { padding-top: 54px; } body:not(.compact) #hudbtn { display: block; }
+  .nogpu { max-width: 420px; padding: 20px; text-align: center; line-height: 1.5; }
+  @media (max-width: 600px) { #credit { left: 64px; font-size: 10px; } #bar { height: 44px; } #play { width: 44px; height: 44px; } #hud { width: calc(100vw - 48px); } }
+  /* quick bar: the few choices most people want, always in reach; everything else stays behind the gear */
+  #quick { position: absolute; left: 50%; bottom: 52px; transform: translate(-50%, 8px); display: flex; gap: 8px; align-items: center;
+    flex-wrap: wrap; justify-content: center; max-width: calc(100vw - 24px); opacity: 0; transition: opacity .8s ease, transform .8s ease; pointer-events: none; }
+  #quick.shown { opacity: 1; transform: translate(-50%, 0); pointer-events: auto; }
+  .grp { display: flex; gap: 4px; align-items: center; background: rgba(6, 24, 36, .62); padding: 4px; border-radius: 24px; backdrop-filter: blur(6px); }
+  .chip { min-height: 40px; padding: 0 14px; border-radius: 20px; border: 1px solid rgba(232, 242, 247, .22); background: transparent; color: #e8f2f7;
+    font: 500 13px system-ui, sans-serif; cursor: pointer; transition: background .25s, border-color .25s, color .25s; }
+  .chip:hover { border-color: rgba(232, 242, 247, .5); }
+  .chip[aria-pressed=true] { background: rgba(232, 242, 247, .9); color: #06202e; border-color: transparent; }
+  .chip:focus-visible { outline: 2px solid #9fe8ff; outline-offset: 2px; }
+  .chip.small { min-height: 32px; padding: 0 10px; font-size: 12px; }
+  #counts { display: flex; gap: 4px; overflow: hidden; max-width: 0; opacity: 0; transition: max-width .4s ease, opacity .4s ease; }
+  #counts.open { max-width: 220px; opacity: 1; }
+  #hint { position: absolute; left: 50%; top: 22%; transform: translateX(-50%); padding: 8px 14px; border-radius: 18px; background: rgba(6, 24, 36, .62);
+    font-size: 13px; opacity: 0; transition: opacity 1s ease; pointer-events: none; text-align: center; }
+  #hint.shown { opacity: .92; }
+  @media (max-width: 600px) { #quick { bottom: 56px; } .chip { padding: 0 11px; } }
+  @media (prefers-reduced-motion: reduce) { #quick, #counts, #hint, .chip { transition: none; } }
+  #load { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-size: 14px; color: rgba(232, 242, 247, .8);
+    background: #02070D url(poster.jpg) center / cover no-repeat; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="load">loading…</div>
+<button id="hudbtn" aria-label="Settings">⚙</button>
+<div id="hud">
+  <h1>FlowLab · manta, Re 380</h1>
+  <label>Colour <select id="theme"><option value="pelagic" selected>Bioluminescent night</option><option value="shallows">Sunlit shallows</option><option value="telemetry">Telemetry</option></select></label>
+  <label>Volume <select id="field"><option value="0" selected>|vorticity|</option><option value="1">Q &gt; 0</option><option value="2">off</option></select></label>
+  <label>Threshold <input id="thr" type="range" min="0" max="0.9" step="0.01" value="0.02"></label>
+  <label>Opacity <input id="opa" type="range" min="0" max="1" step="0.01" value="0.1"></label>
+  <label>Particles <select id="np"><option>0</option><option>65536</option><option selected>262144</option><option>1048576</option></select></label>
+  <label>Particle speed× <input id="pspd" type="range" min="0" max="12" step="0.5" value="4"></label>
+  <label>Body <input id="body" type="checkbox" checked></label>
+  <label>Playback <select id="rate"><option value="12">12 fr/s</option><option value="24" selected>24 fr/s</option><option value="48">48 fr/s</option><option value="96.5">real time</option></select></label>
+  <div id="stats"></div>
+</div>
+<div id="credit"></div>
+<div id="hint" role="status">Drag to look around · pinch or scroll to zoom</div>
+<div id="quick" aria-label="Quick view options">
+  <div class="grp" role="group" aria-label="Water flow">
+    <button class="chip" id="qVort" aria-pressed="true" title="Glow where the water spins">Vorticity</button>
+    <button class="chip" id="qQ" aria-pressed="false" title="Only the cores of the swirls">Q &gt; 0</button>
+  </div>
+  <div class="grp" role="group" aria-label="Particles">
+    <button class="chip" id="qPart" aria-pressed="true" title="Bubbles carried by the water">Particles</button>
+    <div id="counts"></div>
+  </div>
+</div>
+<div id="bar"><button id="play" aria-label="Pause">❚❚</button><input id="scrub" type="range" min="0" max="1" step="0.01" value="0" aria-label="Time"><span id="tlabel"></span></div>
+<script type="module" src="viewer.js"></script>
+</body>
+</html>
