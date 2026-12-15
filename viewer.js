@@ -565,6 +565,22 @@ async function main() {
     document.documentElement.style.setProperty('--bg', t.bg[1]);
   }
   themeSel.onchange = applyTheme; applyTheme();
+  // palette picker (bottom-left): three swatches showing each theme's water and glow
+  const NAMES = { pelagic: 'Bioluminescent night', shallows: 'Sunlit shallows', telemetry: 'Telemetry' };
+  const pal = $('pal'), palbtn = $('palbtn'), sws = $('swatches');
+  const setOpen = (o) => { pal.classList.toggle('open', o); palbtn.setAttribute('aria-expanded', o); };
+  const swBtns = Object.entries(THEMES).map(([k, t]) => {
+    const b = document.createElement('button'); b.className = 'sw'; b.setAttribute('role', 'radio');
+    const i = document.createElement('i'); i.style.background = `linear-gradient(135deg, ${t.bg[1]} 0 45%, ${t.ramp[1]} 45% 75%, ${t.ramp[3]} 75%)`;
+    b.append(i, document.createTextNode(NAMES[k]));
+    b.onclick = () => { themeSel.value = k; applyTheme(); markSw(); setOpen(false); };
+    sws.appendChild(b); return [k, b];
+  });
+  const markSw = () => { for (const [k, b] of swBtns) b.setAttribute('aria-checked', themeSel.value === k); };
+  markSw();
+  palbtn.onclick = (e) => { e.stopPropagation(); setOpen(!pal.classList.contains('open')); };
+  document.addEventListener('pointerdown', (e) => { if (!pal.contains(e.target)) setOpen(false); });
+  window.addEventListener('keydown', (e) => { if (e.key === 'Escape') setOpen(false); });
 
   function frame(now) {
     if (!resize()) { requestAnimationFrame(frame); return; }
